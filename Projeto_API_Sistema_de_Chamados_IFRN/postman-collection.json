@@ -1,8 +1,12 @@
 {
   "info": {
-    "name": "Sistema de Chamados IFRN - Newman",
-    "description": "Colecao Postman v2.1 para execucao automatizada com Newman.",
+    "name": "Sistema de Chamados IFRN - Testes Swagger Automatizados",
+    "description": "Fluxo automatizado equivalente ao roteiro do Swagger: JWT, perfis, CRUD administrativo, chamado completo e testes 401/403.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }]
   },
   "event": [
     {
@@ -10,9 +14,20 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "if (!pm.variables.get('test_suffix')) {",
-          "  pm.variables.set('test_suffix', Date.now().toString().slice(-6));",
+          "if (!pm.collectionVariables.get('test_suffix')) {",
+          "  pm.collectionVariables.set('test_suffix', Date.now().toString().slice(-6));",
           "}"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "let resposta = pm.response.text();",
+          "try { resposta = JSON.stringify(pm.response.json(), null, 2); } catch (e) {}",
+          "console.log('\\n[RESPOSTA] ' + pm.info.requestName + ' (' + pm.response.code + ')\\n' + resposta);"
         ]
       }
     }
@@ -20,97 +35,197 @@
   "variable": [
     { "key": "base_url", "value": "http://localhost:8080" },
     { "key": "test_suffix", "value": "" },
-    { "key": "setor_id", "value": "1" },
-    { "key": "categoria_id", "value": "1" },
-    { "key": "solicitante_id", "value": "1" },
-    { "key": "tecnico_id", "value": "3" },
-    { "key": "tecnico_outro_setor_id", "value": "4" },
-    { "key": "chamado_id", "value": "1" },
-    { "key": "cancel_id", "value": "1" },
+    { "key": "access_token", "value": "" },
+    { "key": "admin_token", "value": "" },
+    { "key": "solicitante_token", "value": "" },
+    { "key": "tecnico_token", "value": "" },
+    { "key": "outro_token", "value": "" },
     { "key": "created_setor_id", "value": "" },
     { "key": "created_categoria_id", "value": "" },
-    { "key": "created_usuario_id", "value": "" }
+    { "key": "created_tecnico_id", "value": "" },
+    { "key": "chamado_id", "value": "" },
+    { "key": "outro_chamado_id", "value": "" },
+    { "key": "admin_email", "value": "admin@ifrn.edu.br" },
+    { "key": "admin_password", "value": "Admin@123" },
+    { "key": "categoria_fluxo_id", "value": "1" },
+    { "key": "tecnico_fluxo_id", "value": "3" }
   ],
   "item": [
     {
-      "name": "01 - Setores",
+      "name": "00 - Autenticacao",
       "item": [
-        { "name": "Listar setores", "request": { "method": "GET", "header": [], "url": "{{base_url}}/setores?page=0&size=10" } },
-        { "name": "Filtrar setores", "request": { "method": "GET", "header": [], "url": "{{base_url}}/setores?nome=tec&page=0&size=10" } },
-        { "name": "Consultar setor", "request": { "method": "GET", "header": [], "url": "{{base_url}}/setores/{{setor_id}}" } },
         {
-          "name": "Criar setor de teste",
-          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Biblioteca Newman {{test_suffix}}\",\n  \"sigla\": \"NWM{{test_suffix}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/setores" },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Setor criado', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));", "pm.variables.set('created_setor_id', pm.response.json().id);"] } }]
+          "name": "Registrar solicitante publico",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Solicitante Postman {{test_suffix}}\",\n  \"email\": \"postman{{test_suffix}}@ifrn.edu.br\",\n  \"senha\": \"Senha@123\",\n  \"matricula\": \"PM{{test_suffix}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{base_url}}/auth/registrar"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Registro publico retorna 201', () => pm.expect(pm.response.code).to.equal(201));", "pm.expect(pm.response.json()).to.have.property('token');"] } }]
         },
         {
-          "name": "Atualizar setor de teste",
-          "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Biblioteca Newman Atualizada {{test_suffix}}\",\n  \"sigla\": \"NWM{{test_suffix}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/setores/{{created_setor_id}}" }
-        },
-        { "name": "Excluir setor de teste", "request": { "method": "DELETE", "header": [], "url": "{{base_url}}/setores/{{created_setor_id}}" } }
+          "name": "Login ADMIN",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{admin_email}}\",\n  \"senha\": \"{{admin_password}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{base_url}}/auth/login"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Login ADMIN retorna 200', () => pm.expect(pm.response.code).to.equal(200));", "pm.expect(pm.response.json().perfil).to.equal('ADMIN');", "pm.collectionVariables.set('admin_token', pm.response.json().token);", "pm.collectionVariables.set('access_token', pm.response.json().token);"] } }]
+        }
       ]
     },
     {
-      "name": "02 - Categorias",
+      "name": "01 - ADMIN - Cadastros",
       "item": [
-        { "name": "Listar categorias", "request": { "method": "GET", "header": [], "url": "{{base_url}}/categorias?page=0&size=10" } },
-        { "name": "Filtrar categorias", "request": { "method": "GET", "header": [], "url": "{{base_url}}/categorias?nome=rede&setorId={{setor_id}}&page=0&size=10" } },
-        { "name": "Categorias do setor", "request": { "method": "GET", "header": [], "url": "{{base_url}}/setores/{{setor_id}}/categorias?page=0&size=10" } },
-        { "name": "Consultar categoria", "request": { "method": "GET", "header": [], "url": "{{base_url}}/categorias/{{categoria_id}}" } },
         {
-          "name": "Criar categoria de teste",
-          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Categoria Newman {{test_suffix}}\",\n  \"descricao\": \"Categoria criada pelo Newman\",\n  \"setorId\": {{setor_id}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/categorias" },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Categoria criada', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));", "pm.variables.set('created_categoria_id', pm.response.json().id);"] } }]
+          "name": "Listar setores",
+          "request": { "method": "GET", "url": "{{base_url}}/setores?page=0&size=10" },
+          "event": [{ "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('access_token', pm.collectionVariables.get('admin_token'));" ] } }, { "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Setores retorna 200', () => pm.expect(pm.response.code).to.equal(200));", "pm.expect(pm.response.json()).to.have.property('itens');"] } }]
         },
-        { "name": "Atualizar categoria de teste", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Categoria Newman Atualizada {{test_suffix}}\",\n  \"descricao\": \"Categoria atualizada pelo Newman\",\n  \"setorId\": {{setor_id}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/categorias/{{created_categoria_id}}" } },
-        { "name": "Excluir categoria de teste", "request": { "method": "DELETE", "header": [], "url": "{{base_url}}/categorias/{{created_categoria_id}}" } }
+        {
+          "name": "Criar setor",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Biblioteca Postman {{test_suffix}}\",\n  \"sigla\": \"PM{{test_suffix}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/setores" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Setor criado', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));", "pm.collectionVariables.set('created_setor_id', pm.response.json().id);"] } }]
+        },
+        {
+          "name": "Atualizar setor",
+          "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Biblioteca Postman Atualizada {{test_suffix}}\",\n  \"sigla\": \"PM{{test_suffix}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/setores/{{created_setor_id}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Setor atualizado', () => pm.expect(pm.response.code).to.equal(200));"] } }]
+        },
+        {
+          "name": "Criar categoria",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Impressoras Postman {{test_suffix}}\",\n  \"descricao\": \"Teste automatizado\",\n  \"setorId\": {{created_setor_id}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/categorias" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Categoria criada', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));", "pm.collectionVariables.set('created_categoria_id', pm.response.json().id);"] } }]
+        },
+        {
+          "name": "Atualizar categoria",
+          "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Impressoras Postman Atualizada {{test_suffix}}\",\n  \"descricao\": \"Categoria atualizada\",\n  \"setorId\": {{created_setor_id}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/categorias/{{created_categoria_id}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Categoria atualizada', () => pm.expect(pm.response.code).to.equal(200));"] } }]
+        },
+        {
+          "name": "Criar tecnico",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Tecnico Postman {{test_suffix}}\",\n  \"email\": \"tecnico{{test_suffix}}@ifrn.edu.br\",\n  \"senha\": \"Senha@123\",\n  \"matricula\": \"TEC{{test_suffix}}\",\n  \"tipo\": \"TECNICO\",\n  \"setorId\": {{created_setor_id}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/usuarios" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Tecnico criado', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));", "pm.collectionVariables.set('created_tecnico_id', pm.response.json().id);"] } }]
+        }
       ]
     },
     {
-      "name": "03 - Usuarios",
+      "name": "02 - SOLICITANTE - Chamado",
       "item": [
-        { "name": "Listar usuarios", "request": { "method": "GET", "header": [], "url": "{{base_url}}/usuarios?page=0&size=10" } },
-        { "name": "Filtrar tecnicos", "request": { "method": "GET", "header": [], "url": "{{base_url}}/usuarios?tipo=TECNICO&setorId={{setor_id}}&page=0&size=10" } },
-        { "name": "Consultar usuario", "request": { "method": "GET", "header": [], "url": "{{base_url}}/usuarios/{{solicitante_id}}" } },
         {
-          "name": "Criar solicitante de teste",
-          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Solicitante Newman {{test_suffix}}\",\n  \"email\": \"newman{{test_suffix}}@ifrn.edu.br\",\n  \"matricula\": \"NWM{{test_suffix}}\",\n  \"tipo\": \"SOLICITANTE\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/usuarios" },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Usuario criado', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));", "pm.variables.set('created_usuario_id', pm.response.json().id);"] } }]
+          "name": "Login SOLICITANTE",
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"ana@aluno.ifrn.edu.br\",\n  \"senha\": \"123456\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Login SOLICITANTE retorna 200', () => pm.expect(pm.response.code).to.equal(200));", "pm.expect(pm.response.json().perfil).to.equal('SOLICITANTE');", "pm.collectionVariables.set('solicitante_token', pm.response.json().token);", "pm.collectionVariables.set('access_token', pm.response.json().token);"] } }]
         },
-        { "name": "Atualizar solicitante de teste", "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Solicitante Newman Atualizado {{test_suffix}}\",\n  \"email\": \"newman{{test_suffix}}@ifrn.edu.br\",\n  \"matricula\": \"NWM{{test_suffix}}\",\n  \"tipo\": \"SOLICITANTE\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/usuarios/{{created_usuario_id}}" } }
+        {
+          "name": "Abrir chamado",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"titulo\": \"Computador sem video {{test_suffix}}\",\n  \"descricao\": \"O monitor nao liga\",\n  \"local\": \"Laboratorio 2\",\n  \"prioridade\": \"ALTA\",\n  \"solicitanteId\": 99999,\n  \"categoriaId\": {{categoria_fluxo_id}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Chamado criado com 201', () => pm.expect(pm.response.code).to.equal(201));", "pm.expect(pm.response.json().status).to.equal('ABERTO');", "pm.collectionVariables.set('chamado_id', pm.response.json().id);"] } }]
+        },
+        {
+          "name": "Listar proprios chamados",
+          "request": { "method": "GET", "url": "{{base_url}}/chamados?page=0&size=10" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Lista do solicitante retorna 200', () => pm.expect(pm.response.code).to.equal(200));", "pm.expect(pm.response.json()).to.have.property('itens');"] } }]
+        },
+        {
+          "name": "Consultar proprio chamado",
+          "request": { "method": "GET", "url": "{{base_url}}/chamados/{{chamado_id}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Detalhe retorna 200', () => pm.expect(pm.response.code).to.equal(200));", "pm.expect(pm.response.json().id).to.equal(Number(pm.collectionVariables.get('chamado_id')));"] } }]
+        },
+        {
+          "name": "Atualizar chamado parcialmente",
+          "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"descricao\": \"Descricao atualizada pelo solicitante\",\n  \"prioridade\": \"ALTA\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados/{{chamado_id}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('PATCH parcial retorna 200', () => pm.expect(pm.response.code).to.equal(200));"] } }]
+        },
+        {
+          "name": "Interacao do solicitante",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"texto\": \"Aguardo atendimento\",\n  \"autorId\": 99999\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados/{{chamado_id}}/interacoes" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Interacao do solicitante retorna 201', () => pm.expect(pm.response.code).to.equal(201));", "pm.expect(pm.response.json()).to.have.property('dataHora');"] } }]
+        }
       ]
     },
     {
-      "name": "04 - Chamados",
+      "name": "02b - Propriedade do recurso",
       "item": [
-        { "name": "Listar chamados", "request": { "method": "GET", "header": [], "url": "{{base_url}}/chamados?page=0&size=10&sort=dataAbertura,desc" } },
-        { "name": "Filtrar chamados", "request": { "method": "GET", "header": [], "url": "{{base_url}}/chamados?status=ABERTO&prioridade=ALTA&setorId={{setor_id}}&categoriaId={{categoria_id}}&page=0&size=10" } },
         {
-          "name": "Abrir chamado de teste",
-          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"titulo\": \"Computador Newman {{test_suffix}}\",\n  \"descricao\": \"O monitor nao liga\",\n  \"local\": \"Laboratorio 2\",\n  \"prioridade\": \"ALTA\",\n  \"solicitanteId\": {{solicitante_id}},\n  \"categoriaId\": {{categoria_id}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados" },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Chamado criado', () => pm.expect(pm.response.code).to.equal(201));", "pm.variables.set('chamado_id', pm.response.json().id);"] } }]
+          "name": "Registrar segundo solicitante",
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Outro solicitante {{test_suffix}}\",\n  \"email\": \"outro{{test_suffix}}@ifrn.edu.br\",\n  \"senha\": \"Senha@123\",\n  \"matricula\": \"OUT{{test_suffix}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/auth/registrar" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Segundo solicitante registrado', () => pm.expect(pm.response.code).to.equal(201));", "pm.collectionVariables.set('outro_token', pm.response.json().token);", "pm.collectionVariables.set('access_token', pm.response.json().token);"] } }]
         },
-        { "name": "Consultar chamado", "request": { "method": "GET", "header": [], "url": "{{base_url}}/chamados/{{chamado_id}}" } },
-        { "name": "Assumir chamado", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"usuarioId\": {{tecnico_id}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados/{{chamado_id}}/assumir" } },
-        { "name": "Interacao do tecnico", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"texto\": \"Estou verificando o equipamento pelo Newman.\",\n  \"autorId\": {{tecnico_id}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados/{{chamado_id}}/interacoes" } },
-        { "name": "Interacao do solicitante", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"texto\": \"O problema continua acontecendo.\",\n  \"autorId\": {{solicitante_id}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados/{{chamado_id}}/interacoes" } },
-        { "name": "Resolver chamado", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"tecnicoId\": {{tecnico_id}},\n  \"solucao\": \"Cabo substituido e equipamento testado.\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados/{{chamado_id}}/resolver" } },
         {
-          "name": "Abrir chamado cancelavel",
-          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"titulo\": \"Cancelamento Newman {{test_suffix}}\",\n  \"descricao\": \"Teste de cancelamento\",\n  \"local\": \"Sala 1\",\n  \"solicitanteId\": 2,\n  \"categoriaId\": 2\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados" },
-          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Chamado cancelavel criado', () => pm.expect(pm.response.code).to.equal(201));", "pm.variables.set('cancel_id', pm.response.json().id);"] } }]
+          "name": "Abrir chamado do segundo solicitante",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"titulo\": \"Chamado de outro usuario {{test_suffix}}\",\n  \"descricao\": \"Teste de propriedade\",\n  \"local\": \"Sala 2\",\n  \"prioridade\": \"MEDIA\",\n  \"solicitanteId\": 99999,\n  \"categoriaId\": {{categoria_fluxo_id}}\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Chamado do segundo solicitante criado', () => pm.expect(pm.response.code).to.equal(201));", "pm.collectionVariables.set('outro_chamado_id', pm.response.json().id);"] } }]
         },
-        { "name": "Cancelar chamado", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"usuarioId\": 2\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados/{{cancel_id}}/cancelar" } },
-        { "name": "Chamados do solicitante", "request": { "method": "GET", "header": [], "url": "{{base_url}}/usuarios/{{solicitante_id}}/chamados?page=0&size=10" } }
+        {
+          "name": "Login SOLICITANTE original",
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"ana@aluno.ifrn.edu.br\",\n  \"senha\": \"123456\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Login original realizado', () => pm.expect(pm.response.code).to.equal(200));", "pm.collectionVariables.set('access_token', pm.response.json().token);"] } }]
+        },
+        {
+          "name": "403 solicitante consultando chamado de outro",
+          "request": { "method": "GET", "url": "{{base_url}}/chamados/{{outro_chamado_id}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Dono do recurso retorna 403', () => pm.expect(pm.response.code).to.equal(403));", "pm.expect(pm.response.json()).to.have.property('status');"] } }]
+        }
       ]
     },
     {
-      "name": "05 - Testes negativos",
+      "name": "03 - TECNICO - Atendimento",
       "item": [
-        { "name": "400 - campo obrigatorio", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/setores" } },
-        { "name": "404 - recurso inexistente", "request": { "method": "GET", "header": [], "url": "{{base_url}}/chamados/99999" } },
-        { "name": "409 - sigla duplicada", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Outro COTIC\",\n  \"sigla\": \"COTIC\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/setores" } },
-        { "name": "409 - tecnico sem setor", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"nome\": \"Tecnico Newman {{test_suffix}}\",\n  \"email\": \"tecnico-newman{{test_suffix}}@ifrn.edu.br\",\n  \"matricula\": \"TEC{{test_suffix}}\",\n  \"tipo\": \"TECNICO\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/usuarios" } }
+        {
+          "name": "Login TECNICO",
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"carlos@func.ifrn.edu.br\",\n  \"senha\": \"123456\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Login TECNICO retorna 200', () => pm.expect(pm.response.code).to.equal(200));", "pm.expect(pm.response.json().perfil).to.equal('TECNICO');", "pm.collectionVariables.set('tecnico_token', pm.response.json().token);", "pm.collectionVariables.set('access_token', pm.response.json().token);"] } }]
+        },
+        {
+          "name": "Listar chamados do setor",
+          "request": { "method": "GET", "url": "{{base_url}}/chamados?page=0&size=10" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Tecnico lista chamados do setor', () => pm.expect(pm.response.code).to.equal(200));"] } }]
+        },
+        {
+          "name": "Assumir chamado",
+          "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"usuarioId\": 99999\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados/{{chamado_id}}/assumir" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Chamado assumido', () => pm.expect(pm.response.code).to.equal(200));", "pm.expect(pm.response.json().status).to.equal('EM_ATENDIMENTO');"] } }]
+        },
+        {
+          "name": "Interacao do tecnico",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"texto\": \"Estou verificando o equipamento\",\n  \"autorId\": 99999\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados/{{chamado_id}}/interacoes" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Interacao do tecnico retorna 201', () => pm.expect(pm.response.code).to.equal(201));"] } }]
+        },
+        {
+          "name": "Resolver chamado",
+          "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"tecnicoId\": 99999,\n  \"solucao\": \"Equipamento ajustado\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados/{{chamado_id}}/resolver" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Chamado resolvido', () => pm.expect(pm.response.code).to.equal(200));", "pm.expect(pm.response.json().status).to.equal('RESOLVIDO');", "pm.expect(pm.response.json().dataFechamento).to.not.equal(null);"] } }]
+        }
+      ]
+    },
+    {
+      "name": "04 - ADMIN - Desativacao e seguranca",
+      "item": [
+        {
+          "name": "Login ADMIN novamente",
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{admin_email}}\",\n  \"senha\": \"{{admin_password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/auth/login" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Login ADMIN retorna 200', () => pm.expect(pm.response.code).to.equal(200));", "pm.collectionVariables.set('access_token', pm.response.json().token);"] } }]
+        },
+        {
+          "name": "Desativar tecnico criado",
+          "request": { "method": "PATCH", "url": "{{base_url}}/usuarios/{{created_tecnico_id}}/desativar" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Tecnico desativado', () => pm.expect(pm.response.code).to.equal(200));", "pm.expect(pm.response.json().ativo).to.equal(false);"] } }]
+        },
+        {
+          "name": "401 sem token",
+          "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{base_url}}/chamados" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Sem token retorna 401', () => pm.expect(pm.response.code).to.equal(401));", "pm.expect(pm.response.json()).to.have.property('status');"] } }]
+        },
+        {
+          "name": "403 ADMIN tentando assumir",
+          "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"usuarioId\": 3\n}", "options": { "raw": { "language": "json" } } }, "url": "{{base_url}}/chamados/{{chamado_id}}/assumir" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('ADMIN sem permissao retorna 403', () => pm.expect(pm.response.code).to.equal(403));", "pm.expect(pm.response.json()).to.have.property('status');"] } }]
+        }
       ]
     }
   ]

@@ -7,7 +7,11 @@ servers:
   - url: http://localhost:8080
     description: Ambiente local Docker
 
+security:
+  - bearerAuth: []
+
 tags:
+  - name: Autenticacao
   - name: Setores
   - name: Categorias
   - name: Usuarios
@@ -15,6 +19,29 @@ tags:
   - name: Chamados por usuario
 
 paths:
+  /auth/login:
+    post:
+      tags: [Autenticacao]
+      summary: Autenticar e obter JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/LoginRequest' } }
+      responses:
+        '200': { description: Token JWT, content: { application/json: { schema: { $ref: '#/components/schemas/TokenResponse' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/registrar:
+    post:
+      tags: [Autenticacao]
+      summary: Registrar solicitante
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/RegistroRequest' } }
+      responses:
+        '201': { description: Solicitante registrado, content: { application/json: { schema: { $ref: '#/components/schemas/TokenResponse' } } } }
   /setores:
     get:
       tags: [Setores]
@@ -226,6 +253,16 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /usuarios/{id}/desativar:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Usuarios]
+      summary: Desativar técnico
+      responses:
+        '200': { description: Técnico desativado, content: { application/json: { schema: { $ref: '#/components/schemas/Usuario' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /chamados:
     get:
       tags: [Chamados]
@@ -283,8 +320,6 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/Chamado' } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
-
   /chamados/{id}:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -296,6 +331,17 @@ paths:
           description: Chamado encontrado
           content: { application/json: { schema: { $ref: '#/components/schemas/Chamado' } } }
         '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Chamados]
+      summary: Atualizar parcialmente um chamado aberto do solicitante autenticado
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ChamadoUpdateRequest' } }
+      responses:
+        '200': { description: Chamado atualizado, content: { application/json: { schema: { $ref: '#/components/schemas/Chamado' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   /chamados/{id}/assumir:
     patch:
@@ -395,6 +441,11 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   parameters:
     Id:
       name: id
@@ -415,6 +466,12 @@ components:
       schema: { type: string, example: dataAbertura,desc }
 
   responses:
+    Forbidden:
+      description: Usuário autenticado sem permissão para o recurso
+      content: { application/json: { schema: { $ref: '#/components/schemas/Erro' } } }
+    Unauthorized:
+      description: Token ausente ou inválido
+      content: { application/json: { schema: { $ref: '#/components/schemas/Erro' } } }
     BadRequest:
       description: Requisicao invalida ou JSON malformado
       content: { application/json: { schema: { $ref: '#/components/schemas/Erro' } } }
@@ -453,22 +510,50 @@ components:
             id: { type: integer, format: int64, example: 1 }
     TipoUsuario:
       type: string
-      enum: [SOLICITANTE, TECNICO]
+      enum: [ADMIN, SOLICITANTE, TECNICO]
     UsuarioRequest:
       type: object
       required: [nome, email, matricula, tipo]
       properties:
         nome: { type: string, example: Ana Solicitante }
         email: { type: string, format: email, example: ana@ifrn.edu.br }
+        senha: { type: string, format: password, writeOnly: true }
         matricula: { type: string, example: '20260001' }
         tipo: { $ref: '#/components/schemas/TipoUsuario' }
         setorId: { type: integer, format: int64, nullable: true, example: 1 }
+        ativo: { type: boolean, default: true }
     Usuario:
-      allOf:
-        - $ref: '#/components/schemas/UsuarioRequest'
-        - type: object
-          properties:
-            id: { type: integer, format: int64, example: 1 }
+      type: object
+      properties:
+        id: { type: integer, format: int64, example: 1 }
+        nome: { type: string }
+        email: { type: string, format: email }
+        matricula: { type: string }
+        tipo: { $ref: '#/components/schemas/TipoUsuario' }
+        setorId: { type: integer, format: int64, nullable: true }
+        ativo: { type: boolean }
+    LoginRequest:
+      type: object
+      required: [email, senha]
+      properties:
+        email: { type: string, format: email }
+        senha: { type: string, format: password }
+    RegistroRequest:
+      type: object
+      required: [nome, email, senha, matricula]
+      properties:
+        nome: { type: string }
+        email: { type: string, format: email }
+        senha: { type: string, format: password }
+        matricula: { type: string }
+    TokenResponse:
+      type: object
+      properties:
+        token: { type: string }
+        tipo: { type: string, example: Bearer }
+        expiraEmSegundos: { type: integer, format: int64 }
+        email: { type: string, format: email }
+        perfil: { $ref: '#/components/schemas/TipoUsuario' }
     Prioridade:
       type: string
       enum: [BAIXA, MEDIA, ALTA]
@@ -529,6 +614,14 @@ components:
         interacoes:
           type: array
           items: { $ref: '#/components/schemas/Interacao' }
+    ChamadoUpdateRequest:
+      type: object
+      properties:
+        titulo: { type: string }
+        descricao: { type: string }
+        local: { type: string }
+        prioridade: { $ref: '#/components/schemas/Prioridade' }
+        categoriaId: { type: integer, format: int64 }
     Erro:
       type: object
       properties:

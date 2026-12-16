@@ -1,71 +1,172 @@
-### Setores
-POST http://localhost:8080/setores
+@baseUrl = http://localhost:8080
+@adminEmail = admin@ifrn.edu.br
+@adminPassword = Admin@123
+@testSuffix = 20261213
+@setorId = 1
+@categoriaId = 1
+@solicitanteId = 1
+@tecnicoId = 3
+@tecnicoOutroId = 4
+@chamadoId = 1
+
+### Login ADMIN - salva o token para as requisições seguintes
+POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
-{"nome":"Biblioteca","sigla":"BIB"}
+{"email":"{{adminEmail}}","senha":"{{adminPassword}}"}
+
+> {% client.global.set("token", response.body.token); %}
+
+### Registrar solicitante público
+POST {{baseUrl}}/auth/registrar
+Content-Type: application/json
+
+{"nome":"Solicitante HTTP {{testSuffix}}","email":"http{{testSuffix}}@ifrn.edu.br","senha":"Senha@123","matricula":"HTTP{{testSuffix}}"}
+
+### Setores - ADMIN
+GET {{baseUrl}}/setores?nome=tec&page=0&size=10
+Authorization: Bearer {{token}}
 
 ###
-GET http://localhost:8080/setores?nome=tec&page=0&size=10
+POST {{baseUrl}}/setores
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"nome":"Biblioteca HTTP {{testSuffix}}","sigla":"HT{{testSuffix}}"}
+
 ###
-GET http://localhost:8080/setores/1
+GET {{baseUrl}}/setores/{{setorId}}
+Authorization: Bearer {{token}}
+
 ###
-PUT http://localhost:8080/setores/1
+PUT {{baseUrl}}/setores/{{setorId}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {"nome":"COTIC","sigla":"COTIC"}
 
-###
-DELETE http://localhost:8080/setores/1
-
-### Categorias e usuários
-POST http://localhost:8080/categorias
+### Categorias - ADMIN
+POST {{baseUrl}}/categorias
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{"nome":"Impressoras","descricao":"Falhas em impressoras","setorId":1}
+{"nome":"Impressoras HTTP {{testSuffix}}","descricao":"Falhas em impressoras","setorId":{{setorId}}}
 
 ###
-GET http://localhost:8080/categorias?nome=rede&setorId=1&page=0&size=10
+GET {{baseUrl}}/categorias?nome=rede&setorId={{setorId}}&page=0&size=10
+Authorization: Bearer {{token}}
+
 ###
-GET http://localhost:8080/setores/1/categorias?page=0&size=10
-###
-POST http://localhost:8080/usuarios
+GET {{baseUrl}}/setores/{{setorId}}/categorias?page=0&size=10
+Authorization: Bearer {{token}}
+
+### Usuários - ADMIN
+POST {{baseUrl}}/usuarios
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{"nome":"Novo solicitante","email":"novo@ifrn.edu.br","matricula":"20260003","tipo":"SOLICITANTE"}
+{"nome":"Novo técnico HTTP {{testSuffix}}","email":"tecnico{{testSuffix}}@ifrn.edu.br","senha":"Senha@123","matricula":"TEC{{testSuffix}}","tipo":"TECNICO","setorId":{{setorId}}}
 
-### Chamados
-POST http://localhost:8080/chamados
+###
+GET {{baseUrl}}/usuarios?tipo=TECNICO&setorId={{setorId}}&page=0&size=10
+Authorization: Bearer {{token}}
+
+### Desativar técnico
+PATCH {{baseUrl}}/usuarios/{{tecnicoOutroId}}/desativar
+Authorization: Bearer {{token}}
+
+### Login SOLICITANTE
+POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
-{"titulo":"Wi-Fi indisponível","descricao":"Sem conexão no laboratório","local":"Lab 1","prioridade":"ALTA","solicitanteId":1,"categoriaId":2}
+{"email":"ana@aluno.ifrn.edu.br","senha":"123456"}
 
-###
-GET http://localhost:8080/chamados?status=ABERTO&prioridade=ALTA&page=0&size=10&sort=dataAbertura,desc
-###
-GET http://localhost:8080/chamados/1
-###
-PATCH http://localhost:8080/chamados/1/assumir
+> {% client.global.set("token", response.body.token); %}
+
+### Abrir chamado - o solicitante é obtido pelo JWT
+POST {{baseUrl}}/chamados
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{"usuarioId":3}
+{"titulo":"Wi-Fi indisponível","descricao":"Sem conexão no laboratório","local":"Lab 1","prioridade":"ALTA","solicitanteId":99999,"categoriaId":{{categoriaId}}}
 
 ###
-POST http://localhost:8080/chamados/1/interacoes
+GET {{baseUrl}}/chamados?status=ABERTO&prioridade=ALTA&page=0&size=10&sort=dataAbertura,desc
+Authorization: Bearer {{token}}
+
+###
+GET {{baseUrl}}/chamados/{{chamadoId}}
+Authorization: Bearer {{token}}
+
+### Atualização parcial com @MappingTarget
+PATCH {{baseUrl}}/chamados/{{chamadoId}}
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{"texto":"Estou verificando o roteador.","autorId":3}
+{"descricao":"Descrição atualizada pelo solicitante.","prioridade":"ALTA"}
 
 ###
-PATCH http://localhost:8080/chamados/1/resolver
+POST {{baseUrl}}/chamados/{{chamadoId}}/interacoes
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{"tecnicoId":3,"solucao":"Roteador reiniciado e conexão restabelecida."}
+{"texto":"Aguardo o atendimento.","autorId":99999}
 
-###
-PATCH http://localhost:8080/chamados/1/cancelar
+### Login TÉCNICO
+POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
-{"usuarioId":1}
+{"email":"carlos@func.ifrn.edu.br","senha":"123456"}
+
+> {% client.global.set("token", response.body.token); %}
+
+### Assumir chamado aberto
+PATCH {{baseUrl}}/chamados/{{chamadoId}}/assumir
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"usuarioId":99999}
+
+### Interação do técnico
+POST {{baseUrl}}/chamados/{{chamadoId}}/interacoes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"texto":"Estou verificando o equipamento.","autorId":99999}
+
+### Resolver chamado
+PATCH {{baseUrl}}/chamados/{{chamadoId}}/resolver
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"tecnicoId":99999,"solucao":"Roteador reiniciado e conexão restabelecida."}
+
+### Login SOLICITANTE para consultar seus chamados
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{"email":"ana@aluno.ifrn.edu.br","senha":"123456"}
+
+> {% client.global.set("token", response.body.token); %}
+
+### Chamados do solicitante
+GET {{baseUrl}}/usuarios/{{solicitanteId}}/chamados?status=ABERTO&page=0&size=10
+Authorization: Bearer {{token}}
+
+### Sem token - esperado 401
+GET {{baseUrl}}/chamados
+
+### ADMIN tentando assumir - esperado 403
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{"email":"{{adminEmail}}","senha":"{{adminPassword}}"}
+
+> {% client.global.set("token", response.body.token); %}
 
 ###
-GET http://localhost:8080/usuarios/1/chamados?status=ABERTO&page=0&size=10
+PATCH {{baseUrl}}/chamados/{{chamadoId}}/assumir
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"usuarioId":{{tecnicoId}}}

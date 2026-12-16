@@ -1,5 +1,7 @@
 # Sistema de Chamados IFRN
 
+Antes de iniciar, copie `.env.example` para `.env` e defina `JWT_SECRET` com uma chave segura de pelo menos 32 caracteres. O segredo não fica versionado nem possui valor padrão no código.
+
 API REST para registrar e acompanhar chamados de suporte do IFRN. A aplicação foi
 desenvolvida com Java 21, Spring Boot 4, Spring Data JPA, PostgreSQL e Flyway.
 
@@ -170,6 +172,8 @@ Os comandos abaixo usam curl. No Windows, para requisições com JSON, prefira I
 No PowerShell, não copie os exemplos antigos de curl.exe -d sem adaptar o corpo JSON.
 
 ### 4.1 Verificar setores
+
+> Os endpoints agora exigem `Authorization: Bearer <token>`, exceto `/auth/login` e `/auth/registrar`. Use o roteiro atualizado da seÃ§Ã£o 21 ou o arquivo [requisicoes.http](./requisicoes.http).
 
 ```bash
 curl.exe "http://localhost:8080/setores?page=0&size=10"
@@ -801,6 +805,23 @@ O arquivo pode ser usado também em uma instalação local do Swagger UI,
 configurando o parâmetro `url` para apontar para `openapi.yaml`.
 ## 18. Roteiro completo de testes no Swagger
 
+### 18.0 Fluxo obrigatorio da versao 2
+
+O Swagger agora usa autenticacao JWT. Execute o fluxo nesta ordem:
+
+1. Em **Autenticacao > POST /auth/login**, use `admin@ifrn.edu.br` e `Admin@123`.
+2. Copie o campo `token` da resposta.
+3. Clique em **Authorize**, informe `Bearer <token>` e confirme em **Authorize**.
+4. Com o token ADMIN, teste setores, categorias, usuarios, listagem geral de chamados e desativacao de tecnicos.
+5. Em **POST /auth/login**, autentique `ana@aluno.ifrn.edu.br` com `123456`, copie o novo token e autorize novamente.
+6. Com o token SOLICITANTE, abra um chamado, consulte somente os proprios chamados, use o PATCH parcial e registre uma interacao.
+7. Autentique `carlos@func.ifrn.edu.br` com `123456`, autorize novamente e execute a listagem do setor, assumir, interacao e resolver.
+8. Para testar `403`, mantenha o token do solicitante e consulte um chamado de outro usuario. Para testar `401`, clique em **Authorize**, remova o token e execute um endpoint protegido.
+
+Nos corpos de `POST /chamados`, `PATCH /chamados/{id}/assumir`, `POST /chamados/{id}/interacoes` e `PATCH /chamados/{id}/resolver`, os campos `solicitanteId`, `usuarioId`, `autorId` e `tecnicoId` nao definem a identidade da operacao. A API usa o usuario autenticado no JWT.
+
+O Swagger envia o header automaticamente depois que o botao **Authorize** for preenchido. Sem esse passo, os endpoints protegidos retornam `401`.
+
 Esta seção mostra exatamente como executar os exemplos pelo Swagger Editor ou
 por uma instalação local do Swagger UI.
 
@@ -919,6 +940,7 @@ existam:
 {
   "nome": "Solicitante Swagger",
   "email": "swagger001@ifrn.edu.br",
+  "senha": "Senha@123",
   "matricula": "SWG001",
   "tipo": "SOLICITANTE"
 }
@@ -930,6 +952,7 @@ Para criar um técnico, o `setorId` é obrigatório:
 {
   "nome": "Tecnico Swagger",
   "email": "tecnico.swagger001@ifrn.edu.br",
+  "senha": "Senha@123",
   "matricula": "SWGTEC001",
   "tipo": "TECNICO",
   "setorId": 1
@@ -1042,6 +1065,14 @@ retorna `409`.
 
 ### 18.9 Testar respostas de erro
 
+Antes dos testes negativos, confirme o perfil ativo no botao **Authorize**:
+
+- sem token em endpoint protegido: `401`;
+- solicitante consultando chamado de outro usuario: `403`;
+- ADMIN tentando assumir chamado: `403`;
+- tecnico tentando assumir chamado de outro setor: `409`;
+- tecnico desativado tentando fazer login ou usar um token antigo: acesso recusado.
+
 Na pasta de testes negativos, ou diretamente pelos endpoints, execute:
 
 | Cenário | Requisição | Resultado esperado |
@@ -1114,8 +1145,9 @@ A coleção automatizada está em
 [postman-collection.json](./postman-collection.json). Ela é compatível com
 Postman e Newman v6 ou superior.
 
-A coleção possui cinco grupos:
+A coleção possui seis grupos:
 
+- Autenticação;
 - Setores;
 - Categorias;
 - Usuários;
@@ -1222,3 +1254,102 @@ newman run .\postman-collection.json --folder "04 - Chamados"
 Os testes negativos retornam códigos de erro propositalmente. Isso não indica
 falha da coleção: eles verificam se a API rejeita corretamente requisições
 inválidas.
+# Autenticação da versão 2
+
+Todos os endpoints, exceto `POST /auth/registrar` e `POST /auth/login`, exigem `Authorization: Bearer <token>`.
+
+## 21. Roteiro atualizado de testes da versÃ£o 2
+
+O fluxo abaixo deve ser executado com a API iniciada. Se `JWT_SECRET` nÃ£o estiver definido, o container gera uma chave temporÃ¡ria para desenvolvimento. Para uma chave fixa, copie `.env.example` para `.env` antes do Compose.
+
+```powershell
+docker compose up --build -d
+```
+
+### 21.1 Login ADMIN e cadastros
+
+```powershell
+$BASE_URL = "http://localhost:8080"
+$login = Invoke-RestMethod -Method Post -Uri "$BASE_URL/auth/login" -ContentType "application/json" -Body (@{ email = "admin@ifrn.edu.br"; senha = "Admin@123" } | ConvertTo-Json)
+$adminToken = $login.token
+$adminHeaders = @{ Authorization = "Bearer $adminToken" }
+
+Invoke-RestMethod -Method Get -Uri "$BASE_URL/setores?page=0&size=10" -Headers $adminHeaders
+Invoke-RestMethod -Method Get -Uri "$BASE_URL/categorias?page=0&size=10" -Headers $adminHeaders
+Invoke-RestMethod -Method Get -Uri "$BASE_URL/usuarios?tipo=TECNICO&setorId=1&page=0&size=10" -Headers $adminHeaders
+```
+
+O ADMIN tambÃ©m pode criar e desativar tÃ©cnicos:
+
+```powershell
+$tecnico = Invoke-RestMethod -Method Post -Uri "$BASE_URL/usuarios" -Headers $adminHeaders -ContentType "application/json" -Body (@{
+  nome = "TÃ©cnico de teste"; email = "tecnico-teste@ifrn.edu.br"; senha = "Senha@123";
+  matricula = "TESTE001"; tipo = "TECNICO"; setorId = 1
+} | ConvertTo-Json)
+Invoke-RestMethod -Method Patch -Uri "$BASE_URL/usuarios/$($tecnico.id)/desativar" -Headers $adminHeaders
+```
+
+### 21.2 Fluxo do SOLICITANTE
+
+```powershell
+$login = Invoke-RestMethod -Method Post -Uri "$BASE_URL/auth/login" -ContentType "application/json" -Body (@{ email = "ana@aluno.ifrn.edu.br"; senha = "123456" } | ConvertTo-Json)
+$solicitanteHeaders = @{ Authorization = "Bearer $($login.token)" }
+
+$chamado = Invoke-RestMethod -Method Post -Uri "$BASE_URL/chamados" -Headers $solicitanteHeaders -ContentType "application/json" -Body (@{
+  titulo = "Computador sem vÃ­deo"; descricao = "O monitor nÃ£o liga"; local = "LaboratÃ³rio 2";
+  prioridade = "ALTA"; solicitanteId = 99999; categoriaId = 1
+} | ConvertTo-Json)
+$chamadoId = $chamado.id
+
+Invoke-RestMethod -Method Get -Uri "$BASE_URL/chamados/$chamadoId" -Headers $solicitanteHeaders
+Invoke-RestMethod -Method Patch -Uri "$BASE_URL/chamados/$chamadoId" -Headers $solicitanteHeaders -ContentType "application/json" -Body (@{ descricao = "DescriÃ§Ã£o atualizada"; prioridade = "ALTA" } | ConvertTo-Json)
+Invoke-RestMethod -Method Post -Uri "$BASE_URL/chamados/$chamadoId/interacoes" -Headers $solicitanteHeaders -ContentType "application/json" -Body (@{ texto = "Aguardo atendimento"; autorId = 99999 } | ConvertTo-Json)
+```
+
+O `solicitanteId` e o `autorId` enviados acima sÃ£o ignorados nas decisÃµes de autoria; o sistema usa o usuÃ¡rio autenticado no JWT.
+
+### 21.3 Fluxo do TÃ‰CNICO
+
+```powershell
+$login = Invoke-RestMethod -Method Post -Uri "$BASE_URL/auth/login" -ContentType "application/json" -Body (@{ email = "carlos@func.ifrn.edu.br"; senha = "123456" } | ConvertTo-Json)
+$tecnicoHeaders = @{ Authorization = "Bearer $($login.token)" }
+
+Invoke-RestMethod -Method Get -Uri "$BASE_URL/chamados?page=0&size=10" -Headers $tecnicoHeaders
+Invoke-RestMethod -Method Patch -Uri "$BASE_URL/chamados/$chamadoId/assumir" -Headers $tecnicoHeaders -ContentType "application/json" -Body (@{ usuarioId = 99999 } | ConvertTo-Json)
+Invoke-RestMethod -Method Post -Uri "$BASE_URL/chamados/$chamadoId/interacoes" -Headers $tecnicoHeaders -ContentType "application/json" -Body (@{ texto = "Em atendimento"; autorId = 99999 } | ConvertTo-Json)
+Invoke-RestMethod -Method Patch -Uri "$BASE_URL/chamados/$chamadoId/resolver" -Headers $tecnicoHeaders -ContentType "application/json" -Body (@{ tecnicoId = 99999; solucao = "Equipamento ajustado" } | ConvertTo-Json)
+```
+
+### 21.4 Testes de segurança esperados
+
+```powershell
+# 401: endpoint protegido sem token
+try { Invoke-RestMethod -Method Get -Uri "$BASE_URL/chamados" } catch { $_.Exception.Response.StatusCode.value__ }
+
+# 403: solicitante tentando consultar chamado de outro usuário
+try { Invoke-RestMethod -Method Get -Uri "$BASE_URL/chamados/2" -Headers $solicitanteHeaders } catch { $_.Exception.Response.StatusCode.value__ }
+```
+
+Os dois comandos devem retornar `401` e `403`, respectivamente, com corpo JSON padronizado.
+
+O seed cria o administrador `admin@ifrn.edu.br` com senha `Admin@123`. Os usuários legados recebem senha inicial `123456` quando o banco é atualizado; altere essas credenciais antes de usar em produção.
+
+Fluxo mínimo:
+
+```http
+POST /auth/login
+Content-Type: application/json
+
+{"email":"admin@ifrn.edu.br","senha":"Admin@123"}
+```
+
+Use o campo `token` retornado no cabeçalho `Authorization`. O cadastro público sempre cria um usuário `SOLICITANTE`; técnicos e administradores só podem ser criados/editados por ADMIN. A chave JWT e o tempo de expiração são configurados por `JWT_SECRET` e `JWT_EXPIRATION_MS` no `docker-compose.yml`.
+
+Perfis e fluxo de demonstração:
+
+- `ADMIN`: CRUD de setores e categorias, cadastro/edição de usuários e listagem geral.
+- `SOLICITANTE`: abre chamados, consulta apenas os próprios chamados e adiciona interações.
+- `TECNICO`: consulta chamados do setor, assume chamados abertos, adiciona interações e resolve com uma solução.
+- Fluxo: login → `POST /chamados` → `PATCH /chamados/{id}/assumir` → `POST /chamados/{id}/interacoes` → `PATCH /chamados/{id}/resolver`.
+
+Chamados não aceitam mais o usuário informado no corpo para decidir autoria: o serviço usa o usuário autenticado no JWT. Um solicitante tentando consultar o chamado de outro recebe `403`.

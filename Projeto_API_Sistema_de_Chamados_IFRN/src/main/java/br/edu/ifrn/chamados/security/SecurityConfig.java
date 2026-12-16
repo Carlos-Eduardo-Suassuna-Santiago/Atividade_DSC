@@ -1,0 +1,10 @@
+package br.edu.ifrn.chamados.security;
+import br.edu.ifrn.chamados.repository.UsuarioRepository;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.context.annotation.*; import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity; import org.springframework.security.config.annotation.web.builders.HttpSecurity; import org.springframework.security.config.http.SessionCreationPolicy; import org.springframework.security.core.userdetails.*; import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder; import org.springframework.security.crypto.password.PasswordEncoder; import org.springframework.security.web.*; import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+@Configuration @EnableMethodSecurity public class SecurityConfig {
+ @Bean PasswordEncoder passwordEncoder(){return new BCryptPasswordEncoder();}
+ @Bean UserDetailsService userDetailsService(UsuarioRepository repo){return email->repo.findByEmailIgnoreCase(email).orElseThrow(()->new UsernameNotFoundException("Usuário não encontrado"));}
+ @Bean SecurityFilterChain filterChain(HttpSecurity http,JwtAuthenticationFilter jwt)throws Exception{return http.csrf(c->c.disable()).cors(c->{}).sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS)).exceptionHandling(e->e.authenticationEntryPoint((r,s,x)->jsonError(s,401,"Autenticacao necessaria.")).accessDeniedHandler((r,s,x)->jsonError(s,403,"Acesso negado."))).authorizeHttpRequests(a->a.requestMatchers("/auth/**","/error").permitAll().requestMatchers("/usuarios/*/chamados").authenticated().requestMatchers("/setores/**","/categorias/**","/usuarios/**").hasRole("ADMIN").requestMatchers("/chamados/**").authenticated().anyRequest().authenticated()).addFilterBefore(jwt, UsernamePasswordAuthenticationFilter.class).build();}
+ private static void jsonError(HttpServletResponse s,int status,String message)throws java.io.IOException{s.setStatus(status);s.setContentType("application/json");s.getWriter().write("{\"status\":"+status+",\"mensagem\":\""+message+"\"}");}
+}

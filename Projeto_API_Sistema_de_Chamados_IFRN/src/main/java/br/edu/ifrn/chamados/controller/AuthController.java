@@ -1,0 +1,3 @@
+package br.edu.ifrn.chamados.controller;
+import br.edu.ifrn.chamados.dto.AuthDtos.*; import br.edu.ifrn.chamados.service.AuthService; import jakarta.validation.Valid; import org.springframework.http.HttpStatus; import org.springframework.web.bind.annotation.*;
+@RestController @RequestMapping("/auth") public class AuthController {private final AuthService service;public AuthController(AuthService s){service=s;}@PostMapping("/login") public TokenResponse login(@Valid @RequestBody LoginRequest r){return service.login(r);}@PostMapping("/registrar")@ResponseStatus(HttpStatus.CREATED) public TokenResponse registrar(@Valid @RequestBody RegistroRequest r){return service.registrar(r);}}
